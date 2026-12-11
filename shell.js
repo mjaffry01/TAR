@@ -11,7 +11,8 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
 (function () {
   var SERVER = document.querySelector('meta[name="tar-server"]').content;
   var IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-  var STANDALONE = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  var APP = window.TARApp; // the Android app (android/), or undefined in a browser
+  var STANDALONE = !!APP || (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
   var NAMES = { manager: 'TAR Manager', employee: 'TAR Employee' };
   var COLORS = { manager: '#19348f', employee: '#084f37' };
 
@@ -155,6 +156,7 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
     ready = app;
     offer();
     keepPush();
+    if (APP) call('apiNtfy', [KEY]).then(function (d) { APP.connect(d.server, d.channel); }).catch(function () {});
   }
 
   /** Name, colour and icon for this app. */
@@ -211,6 +213,10 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
     // Notifications first; if they can't be turned on here, say why.
     if (Date.now() > Number(get('tar.bellsnooze') || 0)) {
       var snooze = function () { set('tar.bellsnooze', String(Date.now() + 86400000)); }; // ask again tomorrow
+      if (APP) {
+        return APP.notificationsOn() ? undefined : showBar('🔔 Get told about ' + (ready === 'manager' ? 'finished work' : 'new tasks'), 'Turn on',
+          function () { APP.askNotifications(); }, snooze);
+      }
       if (IOS && !STANDALONE) {
         return showBar('To get notifications: tap Share, then "Add to Home Screen", and open TAR from its new icon', '', null, snooze);
       }
@@ -367,7 +373,7 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
 
   /** Already allowed: make sure the server still knows this device (once a day, or after a new link). */
   function keepPush() {
-    if (!canNotify() || Notification.permission !== 'granted' || get('tar.pushed') === pushMark()) return;
+    if (APP || !canNotify() || Notification.permission !== 'granted' || get('tar.pushed') === pushMark()) return;
     subscribe(false).catch(function (e) {
       console.warn('Notifications: ' + e.message);
       pushFailed = true;
@@ -385,6 +391,8 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
   }
 
   function taskId(t) { return /^[\w-]{1,64}$/.test(t) ? t : ''; }
+
+  window.addEventListener('tarapp', function () { offer(); }); // the Android app: something changed
 
   // A notification or a new link tapped while TAR is already open
   window.addEventListener('hashchange', function () {
