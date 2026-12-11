@@ -115,7 +115,7 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
       set('tar.key', d.key);
       if (linkKey) set('tar.linkkey', linkKey);
       BOOT.key = d.key;
-      BOOT.task = d.task || '';
+      BOOT.task = d.task || taskId((/[#&]task=([\w-]+)/.exec(hash) || [])[1] || '');
       BOOT.home = d.home;
       if (IOS && !STANDALONE) {
         // iPhone: "Add to Home Screen" saves this address, so it must hold the key.
@@ -131,7 +131,9 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
         .then(function () {
           window.showNoAccess = askForLink; // TAR's "no access" screen, with a place to paste the link
           start();
-          offerInstall(d.app);
+          ready = d.app;
+          offer();
+          keepPush();
         });
     }).catch(function (e) {
       if (/ACCESS_DENIED/.test(e.message)) {
@@ -153,51 +155,135 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
     document.querySelector('meta[name="apple-mobile-web-app-title"]').content = NAMES[app];
     document.querySelector('link[rel="apple-touch-icon"]').href = 'icons/' + app + '-180.png';
     document.querySelector('link[rel="icon"]').href = 'icons/' + app + '-192.png';
-    // On iPhone a manifest would save the address without the key, so it is left out there.
-    if (!IOS) {
-      var m = document.createElement('link');
-      m.rel = 'manifest';
-      m.href = app + '.webmanifest';
-      document.head.appendChild(m);
-    }
+    // The iPhone one has no start address: the icon then keeps this page's own address, which holds the key.
+    var m = document.createElement('link');
+    m.rel = 'manifest';
+    m.href = app + (IOS ? '-ios' : '') + '.webmanifest';
+    document.head.appendChild(m);
   }
 
-  /* ---------- Install ---------- */
+  /* ---------- The bar at the top: install, then notifications ---------- */
 
   var prompt = null;
   var ready = null;
   window.addEventListener('beforeinstallprompt', function (e) {
     e.preventDefault();
     prompt = e;
-    if (ready) offerInstall(ready);
+    offer();
   });
-  window.addEventListener('appinstalled', function () { document.getElementById('install').hidden = true; });
+  window.addEventListener('appinstalled', function () { prompt = null; offer(); });
 
-  function offerInstall(app) {
-    ready = app;
-    if (STANDALONE || get('tar.noinstall') || !(prompt || IOS)) return;
+  function showBar(text, yesText, onYes, onNo) {
     var bar = document.getElementById('install');
     bar.textContent = '';
-    bar.appendChild(el('span', prompt ? 'Install ' + NAMES[app] + ' on this device' : 'To install: tap Share, then "Add to Home Screen"'));
-    if (prompt) {
-      var yes = el('button', 'Install', 'primary');
-      yes.addEventListener('click', function () {
-        prompt.prompt();
-        prompt = null;
-        bar.hidden = true;
-      });
+    bar.appendChild(el('span', text));
+    if (yesText) {
+      var yes = el('button', yesText, 'primary');
+      yes.addEventListener('click', function () { onYes(yes); });
       bar.appendChild(yes);
     }
     var no = el('button', '✕', 'icon');
     no.setAttribute('aria-label', 'Not now');
-    no.addEventListener('click', function () { bar.hidden = true; set('tar.noinstall', '1'); });
+    no.addEventListener('click', function () { onNo(); offer(); });
     bar.appendChild(no);
     bar.hidden = false;
   }
 
+  function offer() {
+    var bar = document.getElementById('install');
+    bar.hidden = true;
+    if (!ready) return;
+    if (!STANDALONE && !get('tar.noinstall') && (prompt || IOS)) {
+      return showBar(prompt ? 'Install ' + NAMES[ready] + ' on this device' : 'To install: tap Share, then "Add to Home Screen"',
+        prompt ? 'Install' : '', function () {
+          var p = prompt;
+          prompt = null;
+          bar.hidden = true;
+          p.prompt();
+          if (p.userChoice) p.userChoice.then(offer, offer);
+        }, function () { set('tar.noinstall', '1'); });
+    }
+    if (canNotify() && Notification.permission === 'default' && Date.now() > Number(get('tar.notifylater') || 0)) {
+      showBar('🔔 Get told about ' + (ready === 'manager' ? 'finished work' : 'new tasks'), 'Turn on', turnOn,
+        function () { set('tar.notifylater', String(Date.now() + 3 * 86400000)); }); // ask again in 3 days
+    }
+  }
+
+  /* ---------- Notifications ---------- */
+
+  function canNotify() {
+    return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && (!IOS || STANDALONE);
+  }
+
+  function turnOn(btn) {
+    btn.disabled = true;
+    btn.textContent = 'Please wait…';
+    new Promise(function (resolve, reject) {
+      var p = Notification.requestPermission(resolve); // older phones answer through the function
+      if (p && p.then) p.then(resolve, reject);
+    }).then(function (answer) {
+      if (answer === 'denied') throw new Error('Notifications are blocked. Allow them for TAR in this device’s settings.');
+      if (answer !== 'granted') return null;
+      return subscribe(true).then(function (r) {
+        if (!r.sent) throw new Error('The test notification could not be sent. TAR will try again next time you open it.');
+        toast('Notifications are on 🔔');
+      });
+    }).then(offer, function (e) {
+      offer();
+      toast(e.message || 'Notifications could not be turned on.', true);
+    });
+  }
+
+  function keyBytes(b64) {
+    var s = atob(b64.replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(s, function (c) { return c.charCodeAt(0); });
+  }
+
+  /** Signs this device up (or refreshes it) and tells the server. */
+  function subscribe(test) {
+    var reg, pub;
+    return navigator.serviceWorker.ready.then(function (r) {
+      reg = r;
+      return call('apiPushKey', [KEY]);
+    }).then(function (d) {
+      pub = d.publicKey;
+      return reg.pushManager.getSubscription();
+    }).then(function (sub) {
+      if (sub && get('tar.pushkey') !== pub) return sub.unsubscribe().then(function () { return null; });
+      return sub;
+    }).then(function (sub) {
+      return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(pub) });
+    }).then(function (sub) {
+      set('tar.pushkey', pub);
+      return call('apiPushSave', [KEY, sub.toJSON(), test]);
+    }).then(function (r) {
+      // After a failed test, sign up again next time
+      set('tar.pushed', test && !r.sent ? '' : pushMark());
+      return r;
+    });
+  }
+
+  function pushMark() { return new Date().toISOString().slice(0, 10) + KEY.slice(0, 12); }
+
+  /** Already allowed: make sure the server still knows this device (once a day, or after a new link). */
+  function keepPush() {
+    if (!canNotify() || Notification.permission !== 'granted' || get('tar.pushed') === pushMark()) return;
+    subscribe(false).catch(function (e) { console.warn('Notifications: ' + e.message); });
+  }
+
+  // A notification was tapped while TAR is open
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', function (e) {
+      var task = e.data && e.data.tarTask;
+      if (task && ready && taskId(task)) showTask(task);
+    });
+  }
+
+  function taskId(t) { return /^[\w-]{1,64}$/.test(t) ? t : ''; }
+
   // A notification or a new link tapped while TAR is already open
   window.addEventListener('hashchange', function () {
-    if (/[#&](key|open)=/.test(location.hash)) location.reload();
+    if (/[#&](key|open|task)=/.test(location.hash)) location.reload();
   });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});

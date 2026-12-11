@@ -1,6 +1,6 @@
 // Keeps a copy of TAR's screens on the device so it opens even on a weak connection.
 // It never stores TAR's data: calls to the server go straight through.
-const CACHE = 'tar-mxie4gxk';
+const CACHE = 'tar-mxiem4o8';
 const FILES = ['./', 'shell.js', 'app.js', 'manager.js', 'employee.js', 'base.css', 'manager.css', 'employee.css'];
 
 self.addEventListener('install', (e) => {
@@ -26,4 +26,28 @@ self.addEventListener('fetch', (e) => {
     Promise.race([online, slow.then((s) => s || online)])
       .catch(() => saved().then((s) => s || Response.error()))
   );
+});
+
+// A notification from TAR's server
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data.json(); } catch (err) { /* show the general message below */ }
+  e.waitUntil(self.registration.showNotification(d.title || 'TAR', {
+    body: d.body || 'There is something new in TAR.',
+    icon: `icons/${d.app === 'manager' ? 'manager' : 'employee'}-192.png`,
+    badge: 'icons/badge-96.png',
+    data: { task: String(d.task || '') }
+  }));
+});
+
+// Tapped: go to the open TAR, or open it
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const task = (e.notification.data && e.notification.data.task) || '';
+  const open = () => self.clients.openWindow('./' + (task ? '#task=' + encodeURIComponent(task) : ''));
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((all) => {
+    const tar = all.find((c) => c.url.startsWith(self.registration.scope));
+    if (!tar) return open();
+    return tar.focus().then((c) => { (c || tar).postMessage({ tarTask: task }); }, open);
+  }));
 });

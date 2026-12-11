@@ -452,7 +452,11 @@ function renderTeam(d) {
       h('div', { class: 'row', style: 'margin-top:8px' }, copyBtn),
       h('details', { style: 'margin-top:4px' }, h('summary', {}, 'Link and notifications'),
         h('label', {}, (u.role === 'Worker' ? 'TAR Employee' : 'TAR Manager') + ' link (private — open it on their phone, then add to home screen)'), linkInput,
-        h('label', {}, 'Notifications: in the ntfy app, subscribe to this channel'),
+        h('label', {}, 'Notifications'),
+        h('div', { class: 'sub' }, u.phones
+          ? '🔔 On (' + u.phones + (u.phones === 1 ? ' device)' : ' devices)')
+          : '🔕 Off. Open the link above on their phone, install TAR and tap Turn on.'),
+        h('label', {}, 'Backup: in the ntfy app, subscribe to this channel'),
         h('div', { class: 'sub' }, u.ntfyChannel + '  (server: ' + d.ntfyServer + ')'),
         h('div', { class: 'row', style: 'margin-top:10px' }, resetBtn, removeBtn)));
   });
