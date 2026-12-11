@@ -1,6 +1,6 @@
 // Keeps a copy of TAR's screens on the device so it opens even on a weak connection.
 // It never stores TAR's data: calls to the server go straight through.
-const CACHE = 'tar-mxify3ez';
+const CACHE = 'tar-mxig7297';
 const FILES = ['./', 'shell.js', 'app.js', 'manager.js', 'employee.js', 'base.css', 'manager.css', 'employee.css'];
 
 self.addEventListener('install', (e) => {

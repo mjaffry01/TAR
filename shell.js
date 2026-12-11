@@ -130,10 +130,12 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
         .then(function () { return load('script', { src: d.app + '.js' }); })
         .then(function () {
           window.showNoAccess = askForLink; // TAR's "no access" screen, with a place to paste the link
-          start();
-          ready = d.app;
-          offer();
-          keepPush();
+          if (linkKey && !STANDALONE && !get('tar.welcomed')) {
+            welcome = d.app;
+            drawWelcome();
+          } else {
+            enter(d.app);
+          }
         });
     }).catch(function (e) {
       if (/ACCESS_DENIED/.test(e.message)) {
@@ -145,6 +147,14 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
       again.addEventListener('click', function () { location.reload(); });
       show(el('h2', 'TAR'), el('p', e.message), again);
     });
+  }
+
+  function enter(app) {
+    welcome = '';
+    start();
+    ready = app;
+    offer();
+    keepPush();
   }
 
   /** Name, colour and icon for this app. */
@@ -166,6 +176,8 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
 
   var prompt = null;
   var ready = null;
+  var welcome = ''; // the app being set up on this device
+  var installed = false;
   var pushFailed = false;
   var pushWhy = ''; // the reason, kept on screen
   window.addEventListener('beforeinstallprompt', function (e) {
@@ -173,7 +185,7 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
     prompt = e;
     offer();
   });
-  window.addEventListener('appinstalled', function () { prompt = null; offer(); });
+  window.addEventListener('appinstalled', function () { prompt = null; installed = true; offer(); });
 
   function showBar(text, yesText, onYes, onNo) {
     var bar = document.getElementById('install');
@@ -194,6 +206,7 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
   function offer() {
     var bar = document.getElementById('install');
     bar.hidden = true;
+    if (welcome) return drawWelcome();
     if (!ready) return;
     // Notifications first; if they can't be turned on here, say why.
     if (Date.now() > Number(get('tar.bellsnooze') || 0)) {
@@ -220,6 +233,58 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
         p.prompt();
       }, function () { set('tar.noinstall', '1'); });
     }
+  }
+
+  /* ---------- Setting up a device: the first time a personal link is opened ---------- */
+
+  function drawWelcome() {
+    var app = document.getElementById('app');
+    app.textContent = '';
+    var main = el('main');
+    var me = BOOT.home && BOOT.home.start && BOOT.home.start.me;
+    main.appendChild(el('h2', NAMES[welcome]));
+    main.appendChild(el('p', 'Hello' + (me ? ' ' + me.name : '') + '. Two quick steps and you are ready.'));
+
+    function step(title, text, label, action) {
+      var box = el('section', '', 'panel');
+      box.appendChild(el('h3', title));
+      box.appendChild(el('p', text));
+      if (label) {
+        var b = el('button', label, 'primary block');
+        b.addEventListener('click', function () { action(b); });
+        box.appendChild(b);
+      }
+      main.appendChild(box);
+    }
+
+    var phone = /Android/i.test(navigator.userAgent);
+    if (installed) step('1. Install', '✅ Installed. Next time, open TAR from its icon.');
+    else if (IOS) step('1. Install', 'In Safari, tap the Share button (a square with an arrow), then "Add to Home Screen", then "Add".');
+    else if (prompt) {
+      step('1. Install', 'Puts TAR on this ' + (phone ? 'phone' : 'device') + ' like any other app.', 'Install', function () {
+        var p = prompt;
+        prompt = null;
+        p.prompt();
+        if (p.userChoice) p.userChoice.then(offer, offer); else offer();
+      });
+    } else {
+      step('1. Install', phone ? 'Tap ⋮ at the top of Chrome, then "Add to Home screen" or "Install app".'
+        : 'In Chrome or Edge, click the install icon at the right of the address bar.');
+    }
+
+    if (IOS) step('2. Notifications', 'Open TAR from its new icon, then tap "Turn on" at the top.');
+    else if (!canNotify()) step('2. Notifications', 'They don’t work in this browser. Please open your link in Chrome.');
+    else if (Notification.permission === 'denied') step('2. Notifications', '🔕 They are blocked. Allow them for TAR in this device’s settings.');
+    else if (Notification.permission === 'granted' && get('tar.pushed') === pushMark() && !pushFailed) step('2. Notifications', '✅ On.');
+    else step('2. Notifications', pushWhy || 'So you know when there is ' + (welcome === 'manager' ? 'finished work to check.' : 'a new task.'), pushWhy ? 'Try again' : 'Turn on', turnOn);
+
+    var go = el('button', 'Open TAR', 'secondary block');
+    go.addEventListener('click', function () {
+      set('tar.welcomed', '1');
+      enter(welcome);
+    });
+    main.appendChild(go);
+    app.appendChild(main);
   }
 
   /* ---------- Notifications ---------- */

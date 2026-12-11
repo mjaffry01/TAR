@@ -416,6 +416,110 @@ function copyText(text, inputEl) {
   }
 }
 
+/**
+ * A QR code for text of up to 106 letters (version 5, level L), or null if it is too long.
+ * Made here on the phone, because the link is private and must not go to a QR website.
+ * -> rows of true (dark) / false
+ */
+function qrCode(text) {
+  if (!text || text.length > 106 || /[^\x20-\x7e]/.test(text)) return null;
+  var N = 37, DATA = 108, EC = 26, i, j;
+  // Data: byte mode, length, letters, end, filler
+  var bits = '0100' + ('0000000' + text.length.toString(2)).slice(-8);
+  for (i = 0; i < text.length; i++) bits += ('0000000' + text.charCodeAt(i).toString(2)).slice(-8);
+  bits += '0000'.slice(0, DATA * 8 - bits.length);
+  while (bits.length % 8) bits += '0';
+  var bytes = bits.match(/.{8}/g).map(function (b) { return parseInt(b, 2); });
+  for (i = 0; bytes.length < DATA; i++) bytes.push(i % 2 ? 17 : 236);
+  // Error correction (Reed-Solomon)
+  function times(a, b) {
+    var z = 0;
+    for (var k = 7; k >= 0; k--) { z = (z << 1) ^ ((z >> 7) * 0x11d); z ^= ((b >> k) & 1) * a; }
+    return z;
+  }
+  var gen = [], root = 1;
+  for (i = 0; i < EC; i++) gen.push(i === EC - 1 ? 1 : 0);
+  for (i = 0; i < EC; i++) {
+    for (j = 0; j < EC; j++) { gen[j] = times(gen[j], root); if (j + 1 < EC) gen[j] ^= gen[j + 1]; }
+    root = times(root, 2);
+  }
+  var rest = gen.map(function () { return 0; });
+  bytes.forEach(function (b) {
+    var f = b ^ rest.shift();
+    rest.push(0);
+    gen.forEach(function (g, k) { rest[k] ^= times(g, f); });
+  });
+  var stream = bytes.concat(rest).map(function (b) { return ('0000000' + b.toString(2)).slice(-8); }).join('');
+  // Fixed marks
+  var m = [], fixed = [];
+  for (i = 0; i < N; i++) { m.push([]); fixed.push([]); for (j = 0; j < N; j++) { m[i].push(false); fixed[i].push(false); } }
+  function put(r, c, dark) { if (r >= 0 && c >= 0 && r < N && c < N) { m[r][c] = !!dark; fixed[r][c] = true; } }
+  for (i = 0; i < N; i++) { put(6, i, i % 2 === 0); put(i, 6, i % 2 === 0); }
+  [[3, 3], [3, N - 4], [N - 4, 3]].forEach(function (p) {
+    for (var y = -4; y <= 4; y++) for (var x = -4; x <= 4; x++) {
+      var d = Math.max(Math.abs(x), Math.abs(y));
+      put(p[0] + y, p[1] + x, d !== 2 && d !== 4);
+    }
+  });
+  for (i = -2; i <= 2; i++) for (j = -2; j <= 2; j++) put(30 + i, 30 + j, Math.max(Math.abs(i), Math.abs(j)) !== 1);
+  // Level L, pattern 0
+  var format = 0x77c4;
+  function f(n) { return (format >> n) & 1; }
+  for (i = 0; i <= 5; i++) put(i, 8, f(i));
+  put(7, 8, f(6)); put(8, 8, f(7)); put(8, 7, f(8));
+  for (i = 9; i < 15; i++) put(8, 14 - i, f(i));
+  for (i = 0; i < 8; i++) put(8, N - 1 - i, f(i));
+  for (i = 8; i < 15; i++) put(N - 15 + i, 8, f(i));
+  put(N - 8, 8, true);
+  // The data, in two-wide columns from the bottom right
+  var n = 0;
+  for (var right = N - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (var v = 0; v < N; v++) for (j = 0; j < 2; j++) {
+      var col = right - j, row = ((right + 1) & 2) === 0 ? N - 1 - v : v;
+      if (fixed[row][col]) continue;
+      var dark = n < stream.length && stream[n] === '1';
+      n++;
+      m[row][col] = (row + col) % 2 === 0 ? !dark : dark;
+    }
+  }
+  return m;
+}
+
+/** The QR code as a picture. */
+function qrPicture(m) {
+  var quiet = 4, dot = 8, size = (m.length + quiet * 2) * dot;
+  var c = h('canvas', { width: size, height: size, role: 'img', 'aria-label': 'QR code to install TAR',
+    style: 'display:block;width:min(100%,300px);margin:12px auto;border-radius:12px' });
+  var g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, size, size);
+  g.fillStyle = '#000';
+  m.forEach(function (line, y) {
+    line.forEach(function (dark, x) { if (dark) g.fillRect((x + quiet) * dot, (y + quiet) * dot, dot, dot); });
+  });
+  return c;
+}
+
+/** Ways to put TAR on this person's phone: a QR code and the phone's own Share menu. */
+function installPanel(u) {
+  var app = u.role === 'Worker' ? 'TAR Employee' : 'TAR Manager';
+  var code = qrCode(u.link);
+  var place = h('div', {});
+  var showBtn = code ? h('button', { class: 'secondary', type: 'button', onclick: function () {
+    if (place.firstChild) { place.textContent = ''; showBtn.textContent = 'QR code'; return; }
+    place.appendChild(qrPicture(code));
+    place.appendChild(h('p', { class: 'sub', style: 'text-align:center' },
+      'Point ' + u.name + '’s phone camera at this code and tap the link. It is private: don’t print or post it.'));
+    showBtn.textContent = 'Hide code';
+  } }, 'QR code') : null;
+  var sendBtn = u.link && navigator.share ? h('button', { class: 'secondary', type: 'button', onclick: function () {
+    navigator.share({ title: app, text: u.name + ', open this link on your phone to install ' + app + '. It is only for you:', url: u.link })
+      .catch(function (e) { if (e.name !== 'AbortError') toast('Could not send it here. Use Copy link instead.', true); });
+  } }, 'Send link') : null;
+  return showBtn || sendBtn ? [h('div', { class: 'row', style: 'margin-top:8px' }, sendBtn, showBtn), place] : null;
+}
+
 function showTeam() {
   App.tab = 'team';
   App.back = showTeam;
@@ -450,6 +554,7 @@ function renderTeam(d) {
     return h('div', { class: 'panel' },
       h('div', { class: 'card-top person' }, avatar(u.name), h('span', { class: 'title' }, u.name), h('span', { class: 'chip' }, u.role)),
       h('div', { class: 'row', style: 'margin-top:8px' }, copyBtn),
+      installPanel(u),
       h('details', { style: 'margin-top:4px' }, h('summary', {}, 'Link and notifications'),
         h('label', {}, (u.role === 'Worker' ? 'TAR Employee' : 'TAR Manager') + ' link (private — open it on their phone, then add to home screen)'), linkInput,
         h('label', {}, 'Notifications'),
