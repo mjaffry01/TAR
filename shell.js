@@ -166,6 +166,7 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
 
   var prompt = null;
   var ready = null;
+  var pushFailed = false;
   window.addEventListener('beforeinstallprompt', function (e) {
     e.preventDefault();
     prompt = e;
@@ -193,19 +194,30 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
     var bar = document.getElementById('install');
     bar.hidden = true;
     if (!ready) return;
-    if (!STANDALONE && !get('tar.noinstall') && (prompt || IOS)) {
-      return showBar(prompt ? 'Install ' + NAMES[ready] + ' on this device' : 'To install: tap Share, then "Add to Home Screen"',
-        prompt ? 'Install' : '', function () {
-          var p = prompt;
-          prompt = null;
-          bar.hidden = true;
-          p.prompt();
-          if (p.userChoice) p.userChoice.then(offer, offer);
-        }, function () { set('tar.noinstall', '1'); });
+    // Notifications first; if they can't be turned on here, say why.
+    if (Date.now() > Number(get('tar.bellsnooze') || 0)) {
+      var snooze = function () { set('tar.bellsnooze', String(Date.now() + 86400000)); }; // ask again tomorrow
+      if (IOS && !STANDALONE) {
+        return showBar('To get notifications: tap Share, then "Add to Home Screen", and open TAR from its new icon', '', null, snooze);
+      }
+      if (!canNotify()) {
+        return showBar(IOS ? 'Notifications need iOS 16.4 or newer. Please update this iPhone.'
+          : 'Notifications don’t work in this browser. Please open your TAR link in Chrome.', '', null, snooze);
+      }
+      if (Notification.permission === 'denied') {
+        return showBar('🔕 Notifications are blocked. Allow them for TAR in this phone’s settings.', '', null, snooze);
+      }
+      if (Notification.permission === 'default' || pushFailed) {
+        return showBar('🔔 Get told about ' + (ready === 'manager' ? 'finished work' : 'new tasks'), 'Turn on', turnOn, snooze);
+      }
     }
-    if (canNotify() && Notification.permission === 'default' && Date.now() > Number(get('tar.notifylater') || 0)) {
-      showBar('🔔 Get told about ' + (ready === 'manager' ? 'finished work' : 'new tasks'), 'Turn on', turnOn,
-        function () { set('tar.notifylater', String(Date.now() + 3 * 86400000)); }); // ask again in 3 days
+    if (!STANDALONE && prompt && !get('tar.noinstall')) {
+      showBar('Install ' + NAMES[ready] + ' on this device', 'Install', function () {
+        var p = prompt;
+        prompt = null;
+        bar.hidden = true;
+        p.prompt();
+      }, function () { set('tar.noinstall', '1'); });
     }
   }
 
@@ -229,6 +241,7 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
         toast('Notifications are on 🔔');
       });
     }).then(offer, function (e) {
+      pushFailed = true;
       offer();
       toast(e.message || 'Notifications could not be turned on.', true);
     });
@@ -242,7 +255,9 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
   /** Signs this device up (or refreshes it) and tells the server. */
   function subscribe(test) {
     var reg, pub;
-    return navigator.serviceWorker.ready.then(function (r) {
+    return Promise.race([navigator.serviceWorker.ready, new Promise(function (_, reject) {
+      setTimeout(function () { reject(new Error('TAR is not ready yet. Please close it, open it again and try once more.')); }, 15000);
+    })]).then(function (r) {
       reg = r;
       return call('apiPushKey', [KEY]);
     }).then(function (d) {
@@ -258,7 +273,8 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
       return call('apiPushSave', [KEY, sub.toJSON(), test]);
     }).then(function (r) {
       // After a failed test, sign up again next time
-      set('tar.pushed', test && !r.sent ? '' : pushMark());
+      pushFailed = test && !r.sent;
+      set('tar.pushed', pushFailed ? '' : pushMark());
       return r;
     });
   }
@@ -268,7 +284,11 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
   /** Already allowed: make sure the server still knows this device (once a day, or after a new link). */
   function keepPush() {
     if (!canNotify() || Notification.permission !== 'granted' || get('tar.pushed') === pushMark()) return;
-    subscribe(false).catch(function (e) { console.warn('Notifications: ' + e.message); });
+    subscribe(false).catch(function (e) {
+      console.warn('Notifications: ' + e.message);
+      pushFailed = true;
+      offer();
+    });
   }
 
   // A notification was tapped while TAR is open

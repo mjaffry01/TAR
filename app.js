@@ -689,6 +689,11 @@ function begin(b) {
     App.priorities = b.priorities;
     App.proofTypes = b.proofTypes;
     App.plugins = b.plugins || [];
+    if (BOOT.app && !document.getElementById('new-app')) { // only on Google's page
+      document.body.insertBefore(h('a', { id: 'new-app', href: BOOT.app, target: '_top',
+        style: 'display:block;padding:14px 16px;background:#fff3cd;color:#5c4300;font-weight:700;text-align:center' },
+        '🔔 This is the old TAR. Tap here for the new one, with notifications'), document.getElementById('app'));
+    }
     if (BOOT.task) showTask(BOOT.task);
     else goHome();
 }
