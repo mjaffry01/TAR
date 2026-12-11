@@ -1,0 +1,38 @@
+{
+  "id": "/TAR/manager",
+  "name": "TAR Manager",
+  "short_name": "TAR Manager",
+  "description": "Assign work and see it get done.",
+  "start_url": "./?app=manager",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f2f4fa",
+  "theme_color": "#19348f",
+  "icons": [
+    {
+      "src": "icons/manager-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/manager-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icons/manager-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/manager-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

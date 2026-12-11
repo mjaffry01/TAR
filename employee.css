@@ -1,0 +1,19 @@
+.att-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+  .att-modes button { min-height: 52px; border: 2px solid var(--line-strong); border-radius: 14px; background: #fff; font-weight: 600; color: var(--text); padding: 4px; }
+  .att-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 8px; margin: 10px 0; }
+  .att { min-height: 58px; border: 1.5px solid var(--line-strong); border-radius: 14px; background: #fff; font-weight: 600; font-size: 1.05rem; line-height: 1.15; color: var(--text); padding: 2px; }
+  .att small { display: block; font-size: .72rem; font-weight: 500; }
+  .att-modes .active.present, .att.present { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .att-modes .active.missing, .att.missing { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .att-modes .active.sick, .att.sick { background: #f5b301; border-color: #f5b301; color: #241a00; }
+  .att:disabled { opacity: 1; }
+
+.hk-chore { display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0; font-size: 1rem; color: var(--text); border-bottom: 1px solid var(--line); }
+  .hk-chore input { width: 26px; height: 26px; }
+  .hk-done summary strong { color: var(--ok); }
+
+.cows { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 8px; margin: 10px 0; }
+  .cow { min-height: 56px; border: 1.5px solid var(--line-strong); border-radius: 14px; background: #fff; font-variant-numeric: tabular-nums; font-size: 1.1rem; font-weight: 600; color: var(--text); padding: 0; }
+  .cow.done { font-size: .85rem; }
+  .cow.picked { border-color: var(--accent); background: var(--accent); color: #fff; }
+  .cow.done { background: var(--ok-soft); border-color: var(--ok-soft); color: var(--ok); display: flex; align-items: center; justify-content: center; }
