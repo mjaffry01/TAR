@@ -121,7 +121,7 @@ function showTeamDay() {
     App.workers = d.workers;
     var groups = {};
     var order = [];
-    d.workers.forEach(function (w) { groups[w.id] = { name: w.name, tasks: [] }; order.push(w.id); });
+    d.workers.forEach(function (w) { groups[w.id] = { name: w.name, who: w, tasks: [] }; order.push(w.id); });
     d.tasks.forEach(function (t) {
       if (!groups[t.assigneeId]) { groups[t.assigneeId] = { name: t.assigneeName, tasks: [] }; order.push(t.assigneeId); }
       groups[t.assigneeId].tasks.push(t);
@@ -142,7 +142,7 @@ function showTeamDay() {
         var g = groups[id];
         var open = g.tasks.filter(function (t) { return !isDone(t.status); }).length;
         return h('section', { class: 'group' },
-          personHeading(g.name, open + ' open'),
+          personHeading(g.name, [open + ' open', callIcon(g.who)]),
           g.tasks.length ? g.tasks.map(function (t) { return taskCard(t, false); }) : h('div', { class: 'sub' }, 'No tasks today.'));
       }) : h('div', { class: 'empty' }, 'No workers yet. Add them in Team.'),
       h('button', { class: 'link', onclick: showTeamDay }, '↻ Refresh')
@@ -540,6 +540,16 @@ function renderTeam(d) {
   var cards = d.users.map(function (u) {
     var linkInput = h('input', { type: 'text', readonly: true, class: 'linkbox', value: u.link || '(set webAppUrl first)' });
     var copyBtn = h('button', { class: 'secondary', onclick: function () { copyText(u.link, linkInput); } }, 'Copy link');
+    var telInput = h('input', { type: 'tel', maxlength: '40', placeholder: '+ country code and number', value: u.tel || '' });
+    var telBtn = h('button', { class: 'secondary', type: 'button', onclick: function () {
+      busy(telBtn, true);
+      api('apiSetPhone', u.id, telInput.value).then(function (res) { toast('Phone number saved'); renderTeam(res); })
+        .catch(function (e) { busy(telBtn, false); toast(e.message, true); });
+    } }, 'Save');
+    var addTel = u.tel ? null : h('button', { class: 'link', type: 'button', onclick: function () {
+      telInput.closest('details').open = true;
+      telInput.focus();
+    } }, '📞 Add phone number');
     var resetBtn = confirmTap(h('button', { class: 'secondary' }, 'New link'), function () {
       api('apiResetLink', u.id).then(function (res) {
         if (res.newKey) { KEY = res.newKey; storeSet(KEY_STORE, KEY); toast('Your link changed. Save the new one.'); }
@@ -555,7 +565,11 @@ function renderTeam(d) {
       h('div', { class: 'card-top person' }, avatar(u.name), h('span', { class: 'title' }, u.name), h('span', { class: 'chip' }, u.role)),
       h('div', { class: 'row', style: 'margin-top:8px' }, copyBtn),
       installPanel(u),
-      h('details', { style: 'margin-top:4px' }, h('summary', {}, 'Link and notifications'),
+      u.id === App.me.id ? null : callRow(u),
+      addTel,
+      h('details', { style: 'margin-top:4px' }, h('summary', {}, 'Phone, link and notifications'),
+        h('label', {}, u.role === 'Worker' ? 'Phone number (so you can call them)' : 'Your phone number (your employees will see it)'),
+        h('div', { class: 'row' }, telInput, telBtn),
         h('label', {}, (u.role === 'Worker' ? 'TAR Employee' : 'TAR Manager') + ' link (private — open it on their phone, then add to home screen)'), linkInput,
         h('label', {}, 'Notifications'),
         h('div', { class: 'sub' }, u.phones

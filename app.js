@@ -136,6 +136,37 @@ function progressBar(part) {
   return h('div', { class: 'progress' }, h('span', { style: 'width:' + Math.round(Math.max(0, Math.min(1, part || 0)) * 100) + '%' }));
 }
 
+/* ---------- Calls ---------- */
+
+/** On a computer there is usually nothing to dial with, so WhatsApp comes first there. */
+var ON_PHONE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+  !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+
+function openLink(href, target) {
+  var a = h('a', { href: href, target: target, rel: 'noopener noreferrer' });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+function dial(p) { openLink('tel:' + p.tel, '_top'); }
+function whatsApp(p) { openLink('https://wa.me/' + p.tel.replace(/\D/g, ''), '_blank'); }
+
+/** Call buttons for { name, tel }, or null if there is no number. */
+function callRow(p) {
+  if (!p || !p.tel) return null;
+  var wa = h('button', { class: 'secondary', type: 'button', onclick: function () { whatsApp(p); } }, '💬 WhatsApp');
+  var call = h('button', { class: 'secondary', type: 'button', onclick: function () { dial(p); } },
+    '📞 ' + (ON_PHONE ? 'Call ' + p.name : p.tel));
+  return h('div', { class: 'row whole', style: 'margin-top:8px' }, ON_PHONE ? [call, wa] : [wa, call]);
+}
+
+/** A small 📞 for lists. */
+function callIcon(p) {
+  if (!p || !p.tel) return null;
+  return h('button', { class: 'icon', type: 'button', 'aria-label': (ON_PHONE ? 'Call ' : 'WhatsApp ') + p.name,
+    onclick: function () { if (ON_PHONE) dial(p); else whatsApp(p); } }, ON_PHONE ? '📞' : '💬');
+}
+
 function personHeading(name, right) {
   return h('h3', { class: 'person' }, avatar(name), h('span', { class: 'person-name' }, name), h('span', {}, right));
 }
@@ -554,6 +585,7 @@ function showTask(id) {
 
     body.push(h('div', { class: 'card-top' }, h('h2', { class: 'title' }, t.title), priorityChip(t.priority)));
     body.push(taskChips(t, isManager()));
+    body.push(callRow(d.call));
     if (t.description) body.push(h('p', { class: 'desc' }, t.description));
     t.instructionImageIds.forEach(function (fid) { body.push(mediaImage(fid)); });
     t.instructionAudioIds.forEach(function (fid) { body.push(mediaAudio(fid)); });

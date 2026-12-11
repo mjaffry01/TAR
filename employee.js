@@ -19,6 +19,7 @@ function showMyDay() {
     var open = d.tasks.filter(function (t) { return !isDone(t.status); });
     var done = d.tasks.filter(function (t) { return isDone(t.status); });
     render(topBar('My Day'), h('main', { class: 'board' },
+      callRow(d.call),
       d.tasks.length ? h('div', { class: 'hero' },
         h('strong', {}, open.length ? open.length + ' to do today' : 'All done for today'),
         h('span', {}, done.length + ' of ' + d.tasks.length + ' finished'),
