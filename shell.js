@@ -167,6 +167,7 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
   var prompt = null;
   var ready = null;
   var pushFailed = false;
+  var pushWhy = ''; // the reason, kept on screen
   window.addEventListener('beforeinstallprompt', function (e) {
     e.preventDefault();
     prompt = e;
@@ -208,7 +209,7 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
         return showBar('🔕 Notifications are blocked. Allow them for TAR in this phone’s settings.', '', null, snooze);
       }
       if (Notification.permission === 'default' || pushFailed) {
-        return showBar('🔔 Get told about ' + (ready === 'manager' ? 'finished work' : 'new tasks'), 'Turn on', turnOn, snooze);
+        return showBar(pushWhy || '🔔 Get told about ' + (ready === 'manager' ? 'finished work' : 'new tasks'), pushWhy ? 'Try again' : 'Turn on', turnOn, snooze);
       }
     }
     if (!STANDALONE && prompt && !get('tar.noinstall')) {
@@ -242,8 +243,8 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
       });
     }).then(offer, function (e) {
       pushFailed = true;
+      pushWhy = e.message || 'Notifications could not be turned on.';
       offer();
-      toast(e.message || 'Notifications could not be turned on.', true);
     });
   }
 
@@ -267,15 +268,33 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
       if (sub && get('tar.pushkey') !== pub) return sub.unsubscribe().then(function () { return null; });
       return sub;
     }).then(function (sub) {
-      return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(pub) });
+      return sub || signUp(reg, pub);
     }).then(function (sub) {
       set('tar.pushkey', pub);
       return call('apiPushSave', [KEY, sub.toJSON(), test]);
     }).then(function (r) {
       // After a failed test, sign up again next time
       pushFailed = test && !r.sent;
+      if (!pushFailed) pushWhy = '';
       set('tar.pushed', pushFailed ? '' : pushMark());
       return r;
+    });
+  }
+
+  /** Registers with the phone's notification service; a second try after a pause often works. */
+  function signUp(reg, pub) {
+    function attempt() {
+      return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(pub) });
+    }
+    return attempt().catch(function () {
+      return new Promise(function (r) { setTimeout(r, 2500); })
+        .then(function () { return reg.pushManager.getSubscription(); })
+        .then(function (old) { return old ? old.unsubscribe() : null; })
+        .then(attempt);
+    }).catch(function (e) {
+      throw new Error(navigator.brave
+        ? 'Brave blocks notifications. Open Brave’s Settings → Privacy, turn on "Use Google services for push messaging", then try again. Or use Chrome.'
+        : 'This phone could not reach its notification service. Use Chrome (not a private tab), turn off any VPN or ad blocker, update Google Play services, then try again. (' + ((e && e.name) || 'error') + ': ' + ((e && e.message) || '') + ')');
     });
   }
 
@@ -287,6 +306,7 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
     subscribe(false).catch(function (e) {
       console.warn('Notifications: ' + e.message);
       pushFailed = true;
+      pushWhy = e.message;
       offer();
     });
   }
