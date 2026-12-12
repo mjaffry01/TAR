@@ -1230,3 +1230,123 @@ PLUGINS.milkcow = {
       canGive ? [h('p', { class: 'sub' }, 'To give unmilked cows to someone else, tap them and choose who.'), who, btn] : null);
   }
 };
+
+'use strict';
+
+/* PLUGIN: Payroll, in TAR Manager. New → 💰 Payroll */
+
+var PAYROLL_METHODS = ['RTGS', 'NEFT', 'IMPS', 'UPI', 'Cash', 'Cheque'];
+
+/** 15000 -> "₹15,000" (Indian grouping) */
+function rupees(n) {
+  return '₹' + Number(n).toLocaleString('en-IN', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+}
+
+/** "2026-12" -> "December 2026" */
+function monthName(m) {
+  var p = m.split('-').map(Number);
+  return new Date(Date.UTC(p[0], p[1] - 1, 1)).toLocaleDateString([], { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+function payrollMonths(months) {
+  if (!months.length) return null;
+  return h('div', { class: 'pay-months' }, months.slice(0, 12).map(function (m) {
+    return h('span', { class: 'chip' }, monthName(m.month) + ': ' + rupees(m.total));
+  }));
+}
+
+/** One payment, as a card. canCancel: the manager may mark it as a mistake. */
+function payrollCard(p, canCancel, after) {
+  var cancel = null;
+  if (canCancel && !p.cancelled) {
+    var why = h('input', { type: 'text', maxlength: '200', placeholder: 'What was wrong? e.g. wrong amount, wrong person' });
+    var btn = confirmTap(h('button', { class: 'danger', type: 'button' }, 'Cancel this record'), function () {
+      if (!why.value.trim()) return toast('Please say what was wrong.', true);
+      busy(btn, true);
+      api('apiPlugin', 'payroll', 'cancel', { id: p.id, reason: why.value }).then(function (d) {
+        toast('Payment record cancelled. ' + p.employee + ' was told.');
+        after(d);
+      }).catch(function (e) { busy(btn, false); toast(e.message, true); });
+    });
+    cancel = h('details', {}, h('summary', {}, 'Recorded by mistake?'),
+      h('p', { class: 'sub' }, 'The record is kept but marked as cancelled, and ' + p.employee + ' is told. Then record the right payment.'), why,
+      h('div', { style: 'margin-top:8px' }, btn));
+  }
+  return h('div', { class: 'panel pay-card' + (p.cancelled ? ' cancelled' : '') },
+    h('div', { class: 'card-top' }, h('span', { class: 'pay-amount' }, rupees(p.amount)), h('span', { class: 'title' }, p.employee),
+      p.cancelled ? h('span', { class: 'chip bad' }, 'Cancelled') : null),
+    h('div', { class: 'sub' }, formatDay(p.day) + ' · ' + p.method + (p.note ? ' · ' + p.note : '')),
+    h('div', { class: 'sub pay-utr' }, 'Transaction ID: ' + p.utr),
+    p.cancelled ? h('div', { class: 'sub' }, 'Cancelled: ' + p.cancelReason) : null,
+    cancel);
+}
+
+PLUGINS.payroll = {
+  create: function (filter) {
+    App.back = showNewTask;
+    var workers = App.workers.filter(function (w) { return w.role === 'Worker'; });
+    filter = typeof filter === 'string' ? filter : '';
+
+    var who = h('select', {}, h('option', { value: '' }, 'Choose the employee…'),
+      workers.map(function (w) { return h('option', { value: w.id }, w.name); }));
+    var amount = h('input', { type: 'text', inputmode: 'decimal', maxlength: '14', placeholder: 'e.g. 15000' });
+    var utr = h('input', { type: 'text', maxlength: '40', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false',
+      placeholder: 'e.g. ICICR52026121200012345', class: 'pay-utr' });
+    var method = h('select', {}, PAYROLL_METHODS.map(function (m) { return h('option', { value: m }, m); }));
+    var day = h('input', { type: 'date', value: App.today, max: App.today });
+    var note = h('input', { type: 'text', maxlength: '200', placeholder: 'e.g. December salary, advance (optional)' });
+    var save = h('button', { class: 'primary block', type: 'button' }, '💰 Record payment');
+    var list = h('div', {});
+
+    function paint(d) {
+      while (list.firstChild) list.removeChild(list.firstChild);
+      var shown = d.payments.filter(function (p) { return !filter || p.employeeId === filter; });
+      var pick = h('select', {}, h('option', { value: '' }, 'Everyone'),
+        workers.map(function (w) { return h('option', { value: w.id, selected: w.id === filter }, w.name); }));
+      pick.addEventListener('change', function () { filter = pick.value; paint(d); });
+      var months = {};
+      shown.forEach(function (p) { if (!p.cancelled) months[p.day.slice(0, 7)] = (months[p.day.slice(0, 7)] || 0) + p.amount; });
+      list.appendChild(h('h3', {}, 'Payments made'));
+      list.appendChild(pick);
+      var m = payrollMonths(Object.keys(months).sort().reverse().map(function (k) { return { month: k, total: months[k] }; }));
+      if (m) list.appendChild(m);
+      if (!shown.length) list.appendChild(h('div', { class: 'empty' }, 'No payments recorded yet.'));
+      shown.forEach(function (p) { list.appendChild(payrollCard(p, true, paint)); });
+    }
+
+    save.addEventListener('click', function () {
+      if (!who.value) return toast('Please choose the employee.', true);
+      if (!amount.value.trim()) return toast('Please enter the amount.', true);
+      if (!utr.value.trim()) return toast('Please enter the transaction ID from the bank.', true);
+      busy(save, true, 'Saving…');
+      api('apiPlugin', 'payroll', 'pay', {
+        employeeId: who.value, amount: amount.value, utr: utr.value, method: method.value, day: day.value, note: note.value
+      }).then(function (r) {
+        busy(save, false);
+        toast(rupees(r.saved.amount) + ' to ' + r.saved.employee + ' recorded ✅ They have been told.');
+        amount.value = ''; utr.value = ''; note.value = '';
+        paint(r.list);
+      }).catch(function (e) { busy(save, false); toast(e.message, true); });
+    });
+
+    render(topBar('💰 Payroll', showNewTask), h('main', {},
+      h('section', { class: 'panel' },
+        h('h3', {}, 'Record a payment'),
+        h('p', { class: 'sub' }, 'Pay in your bank first (e.g. ICICI RTGS), then record it here. The employee gets a message and can see it in their app.'),
+        h('label', {}, 'Paid to'), who,
+        h('div', { class: 'row' },
+          h('div', {}, h('label', {}, 'Amount (₹)'), amount),
+          h('div', {}, h('label', {}, 'How'), method)),
+        h('label', {}, 'Transaction ID (UTR) from the bank'), utr,
+        h('div', { class: 'row' },
+          h('div', {}, h('label', {}, 'Date paid'), day),
+          h('div', {}, h('label', {}, 'For'), note)),
+        h('div', { style: 'margin-top:12px' }, save)),
+      list
+    ), tabs());
+
+    api('apiPlugin', 'payroll', 'list', {}).then(paint).catch(function (e) {
+      list.appendChild(h('div', { class: 'notice warn' }, 'Could not load the payments: ' + e.message));
+    });
+  }
+};

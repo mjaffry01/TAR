@@ -33,9 +33,19 @@ function showMyDay() {
       open.length ? open.map(function (t) { return taskCard(t, false); })
         : h('div', { class: 'empty' }, d.tasks.length ? 'Nothing left to do. Well done!' : 'Nothing to do right now.'),
       done.length ? [h('h3', { class: 'whole' }, 'Sent / done'), done.map(function (t) { return taskCard(t, false); })] : null,
+      pluginHomes(),
       h('button', { class: 'link', onclick: showMyDay }, '↻ Refresh')
     ));
   }, showMyDay);
+}
+
+/** Buttons that plugins put on My Day (PLUGINS.<id>.home). A broken plugin is left out; My Day still works. */
+function pluginHomes() {
+  return App.plugins.map(function (p) {
+    var plug = PLUGINS[p.id];
+    if (!plug || !plug.home) return null;
+    try { return plug.home(); } catch (e) { return null; }
+  });
 }
 
 /* ---------- Farm watch (geofence): set up in the Android app ---------- */
@@ -314,6 +324,9 @@ var HI = {
   'During these hours TAR checks that you are inside the farm area and tells your manager if you leave it. It does not check outside your work hours.':
     'इन घंटों में TAR देखता है कि आप फ़ार्म के अंदर हैं, और बाहर जाने पर आपके मैनेजर को बताता है। काम के घंटों के बाहर यह नहीं देखता।',
   'Farm watch is off for you.': 'आपके लिए फ़ार्म निगरानी बंद है।',
+  // Payroll
+  'My payments': 'मेरे भुगतान', 'Money your manager has paid you, newest first.': 'आपके मैनेजर ने आपको जो पैसे दिए, नए पहले।',
+  'No payments recorded yet.': 'अभी कोई भुगतान दर्ज नहीं है।',
   // Messages from the server
   'Please choose a valid day.': 'कृपया सही दिन चुनें।', 'You cannot move a task into the past.': 'काम को बीते दिन पर नहीं रख सकते।',
   'The task is already on that day.': 'काम पहले से उसी दिन पर है।', 'This task is not assigned to you.': 'यह काम आपको नहीं दिया गया है।',
@@ -368,6 +381,8 @@ var HI_RULES = [
   [/^Your manager uses farm watch during your work hours \((.+)\)\. It needs the TAR Android app on your phone\.$/, function (m) {
     return 'आपके मैनेजर काम के घंटों (' + hiDays(m[1]) + ') में फ़ार्म निगरानी करते हैं। इसके लिए फ़ोन पर TAR Android ऐप चाहिए।';
   }],
+  [/^Transaction ID: (\w+)$/, function (m) { return 'ट्रांज़ैक्शन ID: ' + m[1]; }],
+  [/^Corrected by your manager: ([\s\S]+)$/, function (m) { return 'मैनेजर ने सुधार किया: ' + m[1]; }],
   [/^Call (.+)$/, function (m) { return m[1] + ' को कॉल करें'; }],
   [/^Stop \((\d+)s\)$/, function (m) { return 'रोकें (' + m[1] + ' सेकंड)'; }],
   [/^Save (\d+) of (\d+)$/, function (m) { return m[2] + ' में से ' + m[1] + ' सेव करें'; }],
@@ -819,5 +834,46 @@ PLUGINS.milkcow = {
         again),
       canWork ? foldPanel('🔔 Something wrong with a cow?', [about, aboutText, aboutVoice.el, tell]) : null,
       undo);
+  }
+};
+
+'use strict';
+
+/* PLUGIN: Payroll, in TAR Employee. My Day → 💰 My payments */
+
+function payRupees(n) {
+  return '₹' + Number(n).toLocaleString('en-IN', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+}
+
+function payMonth(m) {
+  var p = m.split('-').map(Number);
+  return new Date(Date.UTC(p[0], p[1] - 1, 1)).toLocaleDateString(hindiOn() ? 'hi-IN' : [], { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+function showMyPayments() {
+  App.back = showMyDay;
+  openScreen('My payments', 'apiPlugin', ['payroll', 'mine', {}], function (d) {
+    render(topBar('My payments', showMyDay), h('main', {},
+      h('p', { class: 'sub' }, 'Money your manager has paid you, newest first.'),
+      d.months.length ? h('div', { class: 'pay-months' }, d.months.slice(0, 12).map(function (m) {
+        return h('span', { class: 'chip ok' }, payMonth(m.month) + ': ' + payRupees(m.total));
+      })) : null,
+      d.payments.length ? d.payments.map(function (p) {
+        return h('div', { class: 'panel pay-card' + (p.cancelled ? ' cancelled' : '') },
+          h('div', { class: 'card-top' }, h('span', { class: 'pay-amount' }, payRupees(p.amount)),
+            p.cancelled ? h('span', { class: 'chip bad' }, 'Cancelled') : null),
+          h('div', { class: 'sub' }, formatDay(p.day) + ' · ' + p.method + (p.note ? ' · ' + p.note : '')),
+          h('div', { class: 'sub pay-utr' }, 'Transaction ID: ' + p.utr),
+          p.cancelled ? h('div', { class: 'sub' }, 'Corrected by your manager: ' + p.cancelReason) : null);
+      }) : h('div', { class: 'empty' }, 'No payments recorded yet.'),
+      h('button', { class: 'link', onclick: showMyPayments }, '↻ Refresh')
+    ));
+  }, showMyPayments);
+}
+
+PLUGINS.payroll = {
+  /** A button on My Day. */
+  home: function () {
+    return h('button', { class: 'secondary block whole', type: 'button', onclick: showMyPayments }, '💰 My payments');
   }
 };

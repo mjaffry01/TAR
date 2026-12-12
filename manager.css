@@ -14,3 +14,8 @@
   .cow { min-height: 48px; border: 1.5px solid var(--line-strong); border-radius: 14px; background: #fff; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--text); padding: 0; }
   .cow.picked { border-color: var(--accent); background: var(--accent); color: #fff; }
   .cow.done { background: var(--ok-soft); border-color: var(--ok-soft); color: var(--ok); display: flex; align-items: center; justify-content: center; }
+
+.pay-amount { font-size: 1.25rem; font-weight: 800; }
+  .pay-card.cancelled .pay-amount { text-decoration: line-through; color: var(--muted); }
+  .pay-utr { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .02em; word-break: break-all; }
+  .pay-months { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
