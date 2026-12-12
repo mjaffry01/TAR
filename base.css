@@ -43,6 +43,11 @@
     background: var(--accent-deep); color: #fff; padding: 8px 14px; min-height: 64px;
   }
   .bar-title { font-weight: 700; font-size: 1.3rem; letter-spacing: -.01em; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .brand { display: flex; align-items: center; gap: 10px; margin: 2px 0 12px; }
+  .center .brand { justify-content: center; text-align: left; }
+  .brand-leaves { width: 54px; height: 54px; object-fit: contain; flex: none; }
+  .brand-name { font-weight: 800; font-size: 1.4rem; color: #5b3210; letter-spacing: -.01em; line-height: 1.15; }
+  .brand-motto { font-size: .9rem; color: var(--muted, #5f6b66); }
   .bar-user { display: flex; align-items: center; gap: 8px; font-size: .9rem; }
   .bar .avatar { background: rgba(255, 255, 255, .18); color: #fff; }
   .bar > .icon { margin-left: -12px; margin-right: -8px; display: flex; align-items: center; justify-content: center; }

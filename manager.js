@@ -128,6 +128,7 @@ function showTeamDay() {
     });
     var openCount = d.tasks.filter(function (t) { return !isDone(t.status); }).length;
     render(topBar('Today'), h('main', { class: 'board' },
+      brandHeader(),
       h('div', { class: 'stats' },
         stat(openCount, 'open'),
         stat(d.review.length, 'to review', showReview),

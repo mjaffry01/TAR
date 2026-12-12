@@ -52,6 +52,20 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
 
   /* ---------- Simple screens before TAR is loaded ---------- */
 
+  /** Paradise Farms leaves and name, for the first screens. */
+  function brand() {
+    var box = el('div', '', 'brand');
+    var img = el('img', '', 'brand-leaves');
+    img.src = 'icons/leaves-96.png';
+    img.alt = '';
+    var words = el('div');
+    words.appendChild(el('div', 'Paradise Farms', 'brand-name'));
+    words.appendChild(el('div', 'Completely Organic', 'brand-motto'));
+    box.appendChild(img);
+    box.appendChild(words);
+    return box;
+  }
+
   function el(tag, text, cls) {
     var x = document.createElement(tag);
     if (text) x.textContent = text;
@@ -88,7 +102,7 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
       location.hash = '';
       location.reload();
     });
-    show(el('h2', 'TAR'), el('p', message || 'Please open TAR with the personal link your manager gave you, or paste it here.'), box, go, problem);
+    show(brand(), el('h2', 'TAR'), el('p', message || 'Please open TAR with the personal link your manager gave you, or paste it here.'), box, go, problem);
   }
 
   /* ---------- Start ---------- */
@@ -248,6 +262,7 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
     app.textContent = '';
     var main = el('main');
     var me = BOOT.home && BOOT.home.start && BOOT.home.start.me;
+    main.appendChild(brand());
     main.appendChild(el('h2', NAMES[welcome]));
     main.appendChild(el('p', 'Hello' + (me ? ' ' + me.name : '') + '. Two quick steps and you are ready.'));
 

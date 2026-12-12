@@ -20,6 +20,7 @@ function showMyDay() {
     var open = d.tasks.filter(function (t) { return !isDone(t.status); });
     var done = d.tasks.filter(function (t) { return isDone(t.status); });
     render(topBar('My Day'), h('main', { class: 'board' },
+      brandHeader(),
       callRow(d.call),
       d.tasks.length ? h('div', { class: 'hero' },
         h('strong', {}, open.length ? open.length + ' to do today' : 'All done for today'),

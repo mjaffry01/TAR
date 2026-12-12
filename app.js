@@ -167,6 +167,15 @@ function callIcon(p) {
     onclick: function () { if (ON_PHONE) dial(p); else whatsApp(p); } }, ON_PHONE ? '📞' : '💬');
 }
 
+/** Paradise Farms: the company's name and leaves, at the top of the home screens. */
+var BRAND = { name: 'Paradise Farms', motto: 'Completely Organic', leaves: 'icons/leaves-96.png' };
+function brandHeader() {
+  var img = h('img', { class: 'brand-leaves', src: BRAND.leaves, alt: '', width: '54', height: '54' });
+  img.addEventListener('error', function () { img.remove(); }); // Google's old page has no picture files
+  return h('div', { class: 'brand whole', lang: 'en' }, img,
+    h('div', {}, h('div', { class: 'brand-name' }, BRAND.name), h('div', { class: 'brand-motto' }, BRAND.motto)));
+}
+
 function personHeading(name, right) {
   return h('h3', { class: 'person' }, avatar(name), h('span', { class: 'person-name' }, name), h('span', {}, right));
 }
