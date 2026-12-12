@@ -325,6 +325,7 @@ var HI = {
     'इन घंटों में TAR देखता है कि आप फ़ार्म के अंदर हैं, और बाहर जाने पर आपके मैनेजर को बताता है। काम के घंटों के बाहर यह नहीं देखता।',
   'Farm watch is off for you.': 'आपके लिए फ़ार्म निगरानी बंद है।',
   // Payroll
+  '📄 Download PDF': '📄 PDF डाउनलोड करें', 'Making the PDF…': 'PDF बन रहा है…', 'Please update the TAR app to download files.': 'फ़ाइल डाउनलोड करने के लिए कृपया TAR ऐप अपडेट करें।',
   'My payments': 'मेरे भुगतान', 'Money your manager has paid you, newest first.': 'आपके मैनेजर ने आपको जो पैसे दिए, नए पहले।',
   'No payments recorded yet.': 'अभी कोई भुगतान दर्ज नहीं है।',
   // Messages from the server
@@ -381,6 +382,7 @@ var HI_RULES = [
   [/^Your manager uses farm watch during your work hours \((.+)\)\. It needs the TAR Android app on your phone\.$/, function (m) {
     return 'आपके मैनेजर काम के घंटों (' + hiDays(m[1]) + ') में फ़ार्म निगरानी करते हैं। इसके लिए फ़ोन पर TAR Android ऐप चाहिए।';
   }],
+  [/^Downloaded: (.+)$/, function (m) { return 'डाउनलोड हो गया: ' + m[1]; }],
   [/^Transaction ID: (\w+)$/, function (m) { return 'ट्रांज़ैक्शन ID: ' + m[1]; }],
   [/^Corrected by your manager: ([\s\S]+)$/, function (m) { return 'मैनेजर ने सुधार किया: ' + m[1]; }],
   [/^Call (.+)$/, function (m) { return m[1] + ' को कॉल करें'; }],
@@ -855,6 +857,7 @@ function showMyPayments() {
   openScreen('My payments', 'apiPlugin', ['payroll', 'mine', {}], function (d) {
     render(topBar('My payments', showMyDay), h('main', {},
       h('p', { class: 'sub' }, 'Money your manager has paid you, newest first.'),
+      d.payments.length ? h('div', { style: 'margin:4px 0 8px' }, pdfButton('📄 Download PDF', 'apiPlugin', ['payroll', 'myPdf', {}])) : null,
       d.months.length ? h('div', { class: 'pay-months' }, d.months.slice(0, 12).map(function (m) {
         return h('span', { class: 'chip ok' }, payMonth(m.month) + ': ' + payRupees(m.total));
       })) : null,

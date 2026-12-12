@@ -148,6 +148,47 @@ function openLink(href, target) {
   a.click();
   a.remove();
 }
+/**
+ * Saves a file the server made (base64) on this device: the Android app saves it in Downloads and offers to
+ * share it; a phone browser offers to share it; a computer downloads it.
+ */
+function saveFile(f) {
+  var app = window.TARApp;
+  if (app && typeof app.saveFile === 'function') { app.saveFile(f.name, f.mime, f.data); return; }
+  if (app) {
+    toast('Please update the TAR app to download files.', true);
+    openLink(new URL('TAR.apk', location.href).href, '_blank');
+    return;
+  }
+  var bin = atob(f.data), bytes = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  var blob = new Blob([bytes], { type: f.mime });
+  var mobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
+  if (mobile && navigator.canShare && typeof File === 'function') {
+    var file = new File([blob], f.name, { type: f.mime });
+    if (navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: f.name }).catch(function () {});
+      return;
+    }
+  }
+  var url = URL.createObjectURL(blob);
+  var a = h('a', { href: url, download: f.name });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+  toast('Downloaded: ' + f.name);
+}
+
+/** A "📄 Download PDF" button that asks the server for the file, then saves it. */
+function pdfButton(label, fn, args) {
+  var btn = h('button', { class: 'secondary', type: 'button' }, label || '📄 Download PDF');
+  btn.addEventListener('click', function () {
+    busy(btn, true, 'Making the PDF…');
+    api.apply(null, [fn].concat(args)).then(function (f) { busy(btn, false); saveFile(f); })
+      .catch(function (e) { busy(btn, false); toast(e.message, true); });
+  });
+  return btn;
+}
+
 function dial(p) { openLink('tel:' + p.tel, '_top'); }
 function whatsApp(p) { openLink('https://wa.me/' + p.tel.replace(/\D/g, ''), '_blank'); }
 

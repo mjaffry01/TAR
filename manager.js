@@ -1308,6 +1308,8 @@ PLUGINS.payroll = {
       shown.forEach(function (p) { if (!p.cancelled) months[p.day.slice(0, 7)] = (months[p.day.slice(0, 7)] || 0) + p.amount; });
       list.appendChild(h('h3', {}, 'Payments made'));
       list.appendChild(pick);
+      if (shown.length) list.appendChild(h('div', { style: 'margin:8px 0' },
+        pdfButton(filter ? '📄 Download PDF' : '📄 Download PDF (everyone)', 'apiPlugin', ['payroll', 'pdf', { employeeId: filter }])));
       var m = payrollMonths(Object.keys(months).sort().reverse().map(function (k) { return { month: k, total: months[k] }; }));
       if (m) list.appendChild(m);
       if (!shown.length) list.appendChild(h('div', { class: 'empty' }, 'No payments recorded yet.'));
