@@ -21,6 +21,7 @@ function showMyDay() {
     var done = d.tasks.filter(function (t) { return isDone(t.status); });
     render(topBar('My Day'), h('main', { class: 'board' },
       brandHeader(),
+      farmPanel(d.farm),
       callRow(d.call),
       d.tasks.length ? h('div', { class: 'hero' },
         h('strong', {}, open.length ? open.length + ' to do today' : 'All done for today'),
@@ -36,6 +37,51 @@ function showMyDay() {
     ));
   }, showMyDay);
 }
+
+/* ---------- Farm watch (geofence): set up in the Android app ---------- */
+
+var FARM_PROBLEMS = {
+  'not-set': 'Farm watch is not set up on this phone yet.',
+  'need-permission': 'TAR needs permission to use this phone’s location.',
+  'need-always': 'For location, TAR needs "Allow all the time", so it can check while the phone is in your pocket.',
+  'location-off': 'Location (GPS) is turned off on this phone. Please turn it on.',
+  'battery': 'This phone may stop TAR to save battery. Please allow TAR to run in the background.'
+};
+
+function farmPanel(f) {
+  if (!f) return null;
+  var app = window.TARApp && typeof window.TARApp.farmStatus === 'function' ? window.TARApp : null;
+  if (!app) {
+    return h('div', { class: 'notice warn whole' },
+      '📍 Your manager uses farm watch during your work hours (' + f.hours + '). It needs the TAR Android app on your phone. ',
+      h('button', { class: 'link', type: 'button', onclick: function () { openLink(new URL('TAR.apk', location.href).href, '_blank'); } }, 'Get the TAR app'));
+  }
+  var status = f.setUp ? String(app.farmStatus()) : 'not-set';
+  if (status === 'ok') {
+    return h('div', { class: 'sub whole' }, '📍 Farm watch is on: ' + f.hours + '. TAR checks you are on the farm during these hours.');
+  }
+  var btn = h('button', { class: 'primary', type: 'button' }, status === 'not-set' ? 'Set up farm watch' : 'Fix it');
+  btn.addEventListener('click', function () {
+    if (status !== 'not-set') { app.farmFix(); return; }
+    busy(btn, true);
+    api('apiFarmSetup').then(function (r) {
+      busy(btn, false);
+      if (!r.config || !r.config.on) { toast('Farm watch is off for you.'); return showMyDay(); }
+      var meta = document.querySelector('meta[name="tar-server"]');
+      app.farmSetup(JSON.stringify({ server: meta ? meta.content : '', token: r.token, config: r.config }));
+    }).catch(function (e) { busy(btn, false); toast(e.message, true); });
+  });
+  return h('section', { class: 'panel whole' },
+    h('h3', {}, '📍 Farm watch'),
+    h('p', {}, 'Your manager has turned on farm watch for your work hours: ' + f.hours + '.'),
+    h('p', { class: 'sub' }, 'During these hours TAR checks that you are inside the farm area and tells your manager if you leave it. ' +
+      'It does not check outside your work hours.'),
+    h('div', { class: 'notice warn' }, FARM_PROBLEMS[status] || FARM_PROBLEMS['not-set']),
+    btn);
+}
+
+// The Android app says something changed (a permission was given): draw My Day again.
+window.addEventListener('tarapp', function () { if (App.back === showMyDay && document.querySelector('.hero, .empty')) showMyDay(); });
 
 /** Reorder mode: ▲ ▼ buttons. Urgent tasks stay pinned at the top. */
 function showReorder(open) {
@@ -257,6 +303,17 @@ var HI = {
     'आपका लिंक अब काम नहीं करता। कृपया मैनेजर से नया लिंक लें और यहाँ डालें।',
   'Please open TAR with the personal link your manager gave you, or paste it here.':
     'कृपया TAR उस निजी लिंक से खोलें जो आपके मैनेजर ने दिया है, या उसे यहाँ डालें।',
+  // Farm watch
+  'Farm watch': 'फ़ार्म निगरानी', 'Set up farm watch': 'फ़ार्म निगरानी चालू करें', 'Fix it': 'ठीक करें', 'Get the TAR app': 'TAR ऐप लें',
+  'Farm watch is not set up on this phone yet.': 'इस फ़ोन पर फ़ार्म निगरानी अभी चालू नहीं है।',
+  'TAR needs permission to use this phone’s location.': 'TAR को इस फ़ोन की लोकेशन की अनुमति चाहिए।',
+  'For location, TAR needs "Allow all the time", so it can check while the phone is in your pocket.':
+    'लोकेशन के लिए "Allow all the time" (हर समय अनुमति) चुनें, ताकि फ़ोन जेब में होने पर भी TAR देख सके।',
+  'Location (GPS) is turned off on this phone. Please turn it on.': 'इस फ़ोन की लोकेशन (GPS) बंद है। कृपया इसे चालू करें।',
+  'This phone may stop TAR to save battery. Please allow TAR to run in the background.': 'बैटरी बचाने के लिए फ़ोन TAR को बंद कर सकता है। कृपया TAR को बैकग्राउंड में चलने दें।',
+  'During these hours TAR checks that you are inside the farm area and tells your manager if you leave it. It does not check outside your work hours.':
+    'इन घंटों में TAR देखता है कि आप फ़ार्म के अंदर हैं, और बाहर जाने पर आपके मैनेजर को बताता है। काम के घंटों के बाहर यह नहीं देखता।',
+  'Farm watch is off for you.': 'आपके लिए फ़ार्म निगरानी बंद है।',
   // Messages from the server
   'Please choose a valid day.': 'कृपया सही दिन चुनें।', 'You cannot move a task into the past.': 'काम को बीते दिन पर नहीं रख सकते।',
   'The task is already on that day.': 'काम पहले से उसी दिन पर है।', 'This task is not assigned to you.': 'यह काम आपको नहीं दिया गया है।',
@@ -306,6 +363,11 @@ var HI_RULES = [
   [/^You can choose a day up to (.+?)(?: \(deadline (.+)\))?\. Your manager will be told\.$/, function (m) {
     return 'आप ' + hiPart(m[1]) + ' तक का दिन चुन सकते हैं' + (m[2] ? ' (आख़िरी तारीख़ ' + hiPart(m[2]) + ')' : '') + '। आपके मैनेजर को बताया जाएगा।';
   }],
+  [/^Your manager has turned on farm watch for your work hours: (.+)\.$/, function (m) { return 'आपके मैनेजर ने आपके काम के घंटों के लिए फ़ार्म निगरानी चालू की है: ' + hiDays(m[1]) + '।'; }],
+  [/^Farm watch is on: (.+)\. TAR checks you are on the farm during these hours\.$/, function (m) { return 'फ़ार्म निगरानी चालू है: ' + hiDays(m[1]) + '। इन घंटों में TAR देखता है कि आप फ़ार्म पर हैं।'; }],
+  [/^Your manager uses farm watch during your work hours \((.+)\)\. It needs the TAR Android app on your phone\.$/, function (m) {
+    return 'आपके मैनेजर काम के घंटों (' + hiDays(m[1]) + ') में फ़ार्म निगरानी करते हैं। इसके लिए फ़ोन पर TAR Android ऐप चाहिए।';
+  }],
   [/^Call (.+)$/, function (m) { return m[1] + ' को कॉल करें'; }],
   [/^Stop \((\d+)s\)$/, function (m) { return 'रोकें (' + m[1] + ' सेकंड)'; }],
   [/^Save (\d+) of (\d+)$/, function (m) { return m[2] + ' में से ' + m[1] + ' सेव करें'; }],
@@ -331,6 +393,10 @@ var HI_RULES = [
 ];
 
 function hiPart(s) { return hiCore(s) || s; }
+function hiDays(s) {
+  var d = { Sun: 'रवि', Mon: 'सोम', Tue: 'मंगल', Wed: 'बुध', Thu: 'गुरु', Fri: 'शुक्र', Sat: 'शनि', 'Every day': 'हर दिन' };
+  return s.replace(/Every day|Sun|Mon|Tue|Wed|Thu|Fri|Sat/g, function (x) { return d[x]; });
+}
 function hiList(s) { return s.split(', ').map(hiPart).join(', '); }
 
 /** The Hindi for one piece of text, or '' if there is none. */

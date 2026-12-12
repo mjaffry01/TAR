@@ -143,7 +143,7 @@ function showTeamDay() {
         var g = groups[id];
         var open = g.tasks.filter(function (t) { return !isDone(t.status); }).length;
         return h('section', { class: 'group' },
-          personHeading(g.name, [open + ' open', callIcon(g.who)]),
+          personHeading(g.name, [farmChip(g.who && g.who.farm), open + ' open', callIcon(g.who)]),
           g.tasks.length ? g.tasks.map(function (t) { return taskCard(t, false); }) : h('div', { class: 'sub' }, 'No tasks today.'));
       }) : h('div', { class: 'empty' }, 'No workers yet. Add them in Team.'),
       h('button', { class: 'link', onclick: showTeamDay }, '↻ Refresh')
@@ -521,6 +521,116 @@ function installPanel(u) {
   return showBtn || sendBtn ? [h('div', { class: 'row', style: 'margin-top:8px' }, sendBtn, showBtn), place] : null;
 }
 
+/* ---------- Farm watch (geofence) ---------- */
+
+var WEEK_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function ago(iso) {
+  var m = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  if (!(m >= 0)) return '';
+  if (m < 1) return 'just now';
+  if (m < 60) return m + ' min ago';
+  var hrs = Math.floor(m / 60);
+  return hrs < 24 ? hrs + ' h ago' : formatTime(iso);
+}
+
+function clock(iso) {
+  var d = new Date(iso);
+  return isNaN(d) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function metres(m) { return m >= 1000 ? (m / 1000).toFixed(1) + ' km' : m + ' m'; }
+
+/** One line saying where someone is: "On the farm · 3 min ago", "Outside the farm (740 m) since 10:42". */
+function farmStatus(f, withMap) {
+  if (!f || !f.on) return null;
+  var text, cls = 'sub';
+  if (!f.setUp) { text = '📍 Farm watch: not set up on their phone yet. Ask them to open TAR in the Android app.'; cls = 'notice warn'; }
+  else if (f.state === 'out') { text = '⚠️ Outside the farm' + (f.dist !== null ? ' (' + metres(f.dist) + ' away)' : '') + ' since ' + clock(f.since); cls = 'notice bad'; }
+  else if (f.state === 'off') { text = '⚠️ Location turned off since ' + clock(f.since); cls = 'notice bad'; }
+  else if (f.state === 'silent') { text = '⚠️ Phone stopped reporting since ' + clock(f.since); cls = 'notice bad'; }
+  else if (!f.onDuty) text = '📍 Off duty now (' + f.hours + ')';
+  else if (f.state === 'in') text = '📍 On the farm · checked ' + ago(f.at);
+  else if (f.state === 'nofix') text = '📍 No GPS signal (maybe indoors) · checked ' + ago(f.at);
+  else text = '📍 Waiting for their phone to check in';
+  var map = withMap && f.map && (f.state === 'out' || f.state === 'in' || f.state === 'nofix')
+    ? h('button', { class: 'link', type: 'button', onclick: function () { openLink(f.map, '_blank'); } }, 'See on map') : null;
+  return h('div', { class: cls, style: 'margin-top:8px' }, text, map ? ' · ' : null, map);
+}
+
+/** A red chip for Today, only when something is wrong. */
+function farmChip(f) {
+  if (!f || !f.on || !f.setUp) return null;
+  var t = f.state === 'out' ? '⚠️ Outside farm' : f.state === 'off' ? '⚠️ Location off' : f.state === 'silent' ? '⚠️ Phone silent' : '';
+  return t ? h('span', { class: 'chip bad', style: 'margin-right:6px' }, t) : null;
+}
+
+/** Days and hours this employee works (and is watched). No days ticked = farm watch off. */
+function workForm(u) {
+  var f = u.farm;
+  var boxes = WEEK_DAYS.map(function (name, i) {
+    return h('input', { type: 'checkbox', checked: f.days.indexOf(i) !== -1, 'aria-label': name });
+  });
+  var start = h('input', { type: 'time', value: f.start });
+  var end = h('input', { type: 'time', value: f.end });
+  var save = h('button', { class: 'secondary', type: 'button' }, 'Save');
+  save.addEventListener('click', function () {
+    var days = boxes.map(function (b, i) { return b.checked ? i : -1; }).filter(function (i) { return i !== -1; });
+    var tz = '';
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+    busy(save, true);
+    api('apiSetWork', u.id, { days: days, start: start.value, end: end.value, tz: tz }).then(function (res) {
+      toast(days.length ? 'Work days saved. Farm watch is on for those hours.' : 'Farm watch is off for ' + u.name);
+      renderTeam(res);
+    }).catch(function (e) { busy(save, false); toast(e.message, true); });
+  });
+  return h('details', { style: 'margin-top:4px' },
+    h('summary', {}, '📍 Work days and farm watch' + (f.on ? ': ' + f.hours : ': off')),
+    h('p', { class: 'sub' }, 'During these days and hours, TAR on ' + u.name + '’s Android phone checks they are inside the farm area. ' +
+      'If they leave it, turn off location, or their phone stops reporting, you get an alarm. Untick all days to turn it off.'),
+    h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px 14px' }, WEEK_DAYS.map(function (name, i) {
+      return h('label', { class: 'hk-chore', style: 'border:0;min-height:40px;gap:6px' }, boxes[i], name);
+    })),
+    h('div', { class: 'row', style: 'margin-top:8px;align-items:center' }, h('span', {}, 'From'), start, h('span', {}, 'to'), end, save));
+}
+
+/** The farm's middle and size. */
+function farmAreaPanel(a) {
+  var place = h('input', { type: 'text', maxlength: '2000', placeholder: 'Paste a Google Maps link, or: latitude, longitude' });
+  var feet = h('input', { type: 'number', min: '150', max: '50000', step: '50', value: a ? String(a.feet) : '1300', style: 'max-width:130px' });
+  var here = h('button', { class: 'secondary', type: 'button' }, '📍 Use my location');
+  here.addEventListener('click', function () {
+    if (!navigator.geolocation) return toast('This device can’t give its location.', true);
+    busy(here, true, 'Finding you…');
+    navigator.geolocation.getCurrentPosition(function (p) {
+      busy(here, false);
+      place.value = p.coords.latitude.toFixed(7) + ', ' + p.coords.longitude.toFixed(7);
+      toast('Got it (accurate to ' + Math.round(p.coords.accuracy) + ' m). Now tap Save.');
+    }, function (e) {
+      busy(here, false);
+      toast('Could not get your location: ' + (e.message || 'blocked'), true);
+    }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  });
+  var save = h('button', { class: 'primary', type: 'button' }, 'Save');
+  save.addEventListener('click', function () {
+    if (!place.value.trim()) return toast('Paste a Google Maps link to the farm, or tap Use my location.', true);
+    var tz = '';
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+    busy(save, true);
+    api('apiFarmArea', { place: place.value, feet: Number(feet.value), tz: tz }).then(function (res) {
+      toast('Farm area saved');
+      renderTeam(res);
+    }).catch(function (e) { busy(save, false); toast(e.message, true); });
+  });
+  return h('details', { class: 'panel whole' },
+    h('summary', {}, h('strong', {}, '📍 Farm area'), a ? ' · ' + a.feet + ' ft (' + a.radius + ' m) around the farm' : ' · not set'),
+    a ? h('p', { class: 'sub' }, 'Middle: ' + a.lat.toFixed(5) + ', ' + a.lng.toFixed(5) + ' · ',
+      h('button', { class: 'link', type: 'button', onclick: function () { openLink(a.map, '_blank'); } }, 'See on map')) : null,
+    h('label', {}, 'Middle of the farm'), place, h('div', { style: 'margin-top:8px' }, here),
+    h('label', {}, 'How far around it (feet)'), feet,
+    h('div', { style: 'margin-top:10px' }, save));
+}
+
 function showTeam() {
   App.tab = 'team';
   App.back = showTeam;
@@ -568,6 +678,8 @@ function renderTeam(d) {
       installPanel(u),
       u.id === App.me.id ? null : callRow(u),
       addTel,
+      u.farm ? farmStatus(u.farm, true) : null,
+      u.farm ? workForm(u) : null,
       h('details', { style: 'margin-top:4px' }, h('summary', {}, 'Phone, link and notifications'),
         h('label', {}, u.role === 'Worker' ? 'Phone number (so you can call them)' : 'Your phone number (your employees will see it)'),
         h('div', { class: 'row' }, telInput, telBtn),
@@ -585,6 +697,7 @@ function renderTeam(d) {
     d.appUrlSet ? null : h('div', { class: 'notice warn' },
       'Links can’t be made yet: put the web app’s /exec URL into Settings → webAppUrl in the data spreadsheet.'),
     h('section', { class: 'panel whole' }, h('h3', {}, 'Add a worker'), h('div', { class: 'row' }, name, addBtn)),
+    farmAreaPanel(d.farmArea),
     cards
   ), tabs());
 }

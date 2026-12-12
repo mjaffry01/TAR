@@ -134,6 +134,7 @@
   .notice { border-radius: 14px; padding: 10px 12px; margin: 10px 0; }
   .notice.warn { background: var(--warn-soft); color: var(--warn); }
   .notice.ok { background: var(--ok-soft); color: var(--ok); }
+  .notice.bad { background: #fde8e8; color: #9b1c1c; font-weight: 600; }
 
   /* Forms */
   label { display: block; font-size: .9rem; color: var(--muted); margin: 8px 0 3px; }

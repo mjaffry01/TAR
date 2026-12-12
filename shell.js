@@ -402,10 +402,35 @@ var BOOT = { key: '', task: '', open: '', home: null, url: '' };
     navigator.serviceWorker.addEventListener('message', function (e) {
       var task = e.data && e.data.tarTask;
       if (task && ready && taskId(task)) showTask(task);
+      if (e.data && e.data.tarRing) ringOut(Math.min(3, Number(e.data.tarRing) || 1), String(e.data.text || ''));
     });
   }
 
   function taskId(t) { return /^[\w-]{1,64}$/.test(t) ? t : ''; }
+
+  /** A farm watch alarm while TAR is open: ring (times) and show it. */
+  function ringOut(times, text) {
+    try {
+      var A = window.AudioContext || window.webkitAudioContext;
+      var ac = new A();
+      for (var i = 0; i < times; i++) {
+        for (var j = 0; j < 3; j++) { // ring: three short double-tones
+          var t0 = ac.currentTime + i * 2.6 + j * 0.6;
+          [880, 1175].forEach(function (f, k) {
+            var o = ac.createOscillator(), g = ac.createGain();
+            o.frequency.value = f;
+            o.connect(g); g.connect(ac.destination);
+            g.gain.setValueAtTime(0.0001, t0 + k * 0.2);
+            g.gain.exponentialRampToValueAtTime(0.4, t0 + k * 0.2 + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.0001, t0 + k * 0.2 + 0.19);
+            o.start(t0 + k * 0.2);
+            o.stop(t0 + k * 0.2 + 0.2);
+          });
+        }
+      }
+    } catch (e) { /* no sound here; the notification still shows */ }
+    if (text && typeof toast === 'function') toast(text, true);
+  }
 
   window.addEventListener('tarapp', function () { offer(); }); // the Android app: something changed
 
